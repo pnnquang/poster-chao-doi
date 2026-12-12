@@ -296,8 +296,9 @@
   .dl-status{font-size:13px;color:var(--muted);text-align:center;min-height:20px;margin-top:8px}
   .btn-save{background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;margin-top:10px;font-size:15.5px;box-shadow:0 10px 24px rgba(249,115,22,.25)}
   #savePanel[hidden]{display:none!important}
-  /* Khu lưu poster: chỉ một nút lưu duy nhất — bấm vào là mở bảng chọn nơi
-     lưu/chia sẻ của hệ điều hành (navigator.share với file PNG đã chuẩn bị sẵn). */
+  /* Khu lưu poster: chỉ một nút lưu duy nhất — trên điện thoại bấm vào là mở
+     bảng chọn nơi lưu/chia sẻ của hệ điều hành (navigator.share với file PNG
+     đã chuẩn bị sẵn); trên máy tính bấm vào là mở hộp chọn thư mục lưu file. */
   .save-panel{margin-top:10px;border:1.5px solid #f59e0b;border-radius:16px;padding:12px;background:var(--card)}
   .save-panel .btn-save{margin-top:0}
   .save-panel .dl-status{margin-top:8px}
@@ -1297,17 +1298,32 @@
   /* ----- Lưu PNG 2 bước -----
      Bước 1 “Chuẩn bị”: vẽ poster thành file PNG rồi GIỮ file lại trong trang — điện thoại
      vẽ bản nhẹ (scale 3) cho nhanh và đỡ tốn bộ nhớ, máy tính vẽ bản nét (scale 6);
-     bản in A3 nét cao 300 DPI là nút chuẩn bị riêng. Bước 2 “Lưu / Chia sẻ”: chỉ một nút
-     lưu duy nhất; cú bấm nút này gọi navigator.share({files:[file]}) ngay lập tức, đồng bộ
-     trong cử chỉ bấm (không await/render/fetch/setTimeout trước lời gọi) để bảng chọn nơi
-     lưu/chia sẻ của hệ điều hành hiện ra trên Safari, Chrome, Cốc Cốc ở cả điện thoại lẫn
-     máy tính. Sửa bất cứ mục nào trong panel cũng huỷ file đã chuẩn bị để khỏi lưu nhầm
-     bản cũ. */
+     bản in A3 nét cao 300 DPI là nút chuẩn bị riêng. Bước 2: chỉ một nút lưu duy nhất,
+     nhưng cách lưu tách theo thiết bị — ĐIỆN THOẠI gọi navigator.share({files:[file]})
+     ngay lập tức, đồng bộ trong cử chỉ bấm (không await/render/fetch/setTimeout trước
+     lời gọi) để bảng chọn nơi lưu/chia sẻ của hệ điều hành hiện ra; MÁY TÍNH mở hộp
+     chọn thư mục lưu file của trình duyệt (showSaveFilePicker — Chrome, Edge, Cốc Cốc)
+     để chọn đúng folder muốn lưu, không hiện bảng Chia sẻ của Windows/macOS nữa.
+     Sửa bất cứ mục nào trong panel cũng huỷ file đã chuẩn bị để khỏi lưu nhầm bản cũ. */
   var preparedPoster = null; /* {blob, file, fileName, sizeInfo} */
   var preparingPoster = false;
 
   function isCoarsePointer(){
     try{ return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); }catch(e){ return false; }
+  }
+  /* Máy tính thật (Windows/macOS/Linux/ChromeOS) thì lưu theo kiểu chọn thư mục;
+     điện thoại/máy tính bảng giữ nguyên bảng chia sẻ. iPad ở chế độ Safari máy tính
+     giả danh Macintosh nhưng có cảm ứng đa điểm nên vẫn tính là thiết bị di động. */
+  function isDesktopLike(){
+    try{
+      var ua = navigator.userAgent || '';
+      if(/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return false;
+      if(/Windows|Macintosh|Mac OS X|CrOS|X11|Linux/i.test(ua)){
+        if(/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return false;
+        return true;
+      }
+    }catch(e){}
+    return !isCoarsePointer();
   }
   function setDlStatus(t){ $('dlStatus').textContent = t; }
   /* Dòng trạng thái luôn nằm cạnh nút liên quan: trước khi chuẩn bị thì ngay dưới
@@ -1374,13 +1390,14 @@
     var ov = $('saveOverlay');
     if(ov) ov.hidden = true;
   }
-  /* Đường lưu dự phòng trong CÙNG cú bấm nút lưu, chỉ chạy khi bảng chia sẻ bị
-     chặn: điện thoại mở ảnh poster toàn màn hình (nhấn giữ ảnh -> bảng lưu/chia sẻ
-     của hệ điều hành, lưu được vào Ảnh); máy tính tải thẳng file PNG xuống. */
+  /* Đường lưu dự phòng trong CÙNG cú bấm nút lưu, chỉ chạy khi đường lưu chính bị
+     chặn/không được hỗ trợ: điện thoại mở ảnh poster toàn màn hình (nhấn giữ ảnh ->
+     bảng lưu/chia sẻ của hệ điều hành, lưu được vào Ảnh); máy tính tải thẳng file
+     PNG xuống thư mục tải xuống của trình duyệt. */
   function fallbackSave(p, info, err){
     var reason = shareReasonText(info, err);
-    try{ console.warn('[Poster] Bảng chia sẻ bị chặn, chuyển đường lưu dự phòng:', reason, info, err || ''); }catch(e){}
-    if(isCoarsePointer()){
+    try{ console.warn('[Poster] Đường lưu chính bị chặn, chuyển đường lưu dự phòng:', reason, info, err || ''); }catch(e){}
+    if(isCoarsePointer() && !isDesktopLike()){
       /* Thử thoát khung nhúng ngay trong cú bấm này: mở ảnh poster ở tab cấp trên
          cùng (ngoài iframe) để nhấn giữ -> bảng lưu/chia sẻ của máy. Khung cha
          chặn popup thì window.open trả null; tab mới không hiện ảnh thì đóng tab
@@ -1406,7 +1423,38 @@
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setDlStatus('✅ Đã tải file poster xuống máy (' + p.sizeInfo + ').' + (reason ? ' Trình duyệt chặn bảng chia sẻ trong khung nhúng này (' + reason + ') nên file được tải thẳng xuống.' : ''));
+    setDlStatus('✅ Đã tải file poster xuống máy (' + p.sizeInfo + ').' + (reason ? ' Hộp chọn thư mục không mở được trong ngữ cảnh này (' + reason + ') nên file được tải thẳng xuống thư mục tải xuống của trình duyệt.' : ''));
+  }
+  /* MÁY TÍNH: mở hộp “Lưu file” của trình duyệt để chọn thư mục (và đổi tên file
+     nếu muốn) — showSaveFilePicker của Chrome/Edge/Cốc Cốc, gọi đồng bộ ngay trong
+     cú bấm nút lưu để giữ user activation. Người dùng tự đóng hộp (AbortError) thì
+     không lưu gì cả và báo rõ, không tự tải xuống thay. Hộp bị chặn (vd trang chạy
+     trong khung nhúng khác origin) hoặc ghi file lỗi thì chuyển đường tải thẳng
+     xuống trong cùng cú bấm, kèm mã lý do. */
+  function saveWithPicker(p, info){
+    var pickerPromise;
+    try{
+      pickerPromise = window.showSaveFilePicker({
+        suggestedName: p.fileName,
+        types: [{ description: 'Ảnh PNG', accept: { 'image/png': ['.png'] } }]
+      });
+    }catch(pickerErr){
+      fallbackSave(p, info, pickerErr);
+      return;
+    }
+    pickerPromise.then(function(handle){
+      return handle.createWritable().then(function(writable){
+        return writable.write(p.blob).then(function(){ return writable.close(); });
+      });
+    }).then(function(){
+      setDlStatus('✅ Đã lưu poster vào thư mục đã chọn (' + p.sizeInfo + ').');
+    }, function(pickerErr){
+      if(pickerErr && pickerErr.name === 'AbortError'){
+        setDlStatus('Chưa lưu poster — hộp chọn thư mục đã đóng. Bấm nút lưu lại khi muốn chọn thư mục lưu nhé.');
+        return;
+      }
+      fallbackSave(p, info, pickerErr);
+    });
   }
   function clearPrepared(announce){
     if(preparedPoster && preparedPoster.objectUrl){
@@ -2117,14 +2165,21 @@
       preparedPoster = { blob: res.blob, file: file, fileName: fileName, sizeInfo: res.sizeInfo, objectUrl: null };
       hideSaveOverlay();
       var saveBtn = $('btnSavePoster');
-      saveBtn.textContent = isHi ? 'Lưu / Chia sẻ bản A3 nét cao' : 'Lưu / Chia sẻ poster';
+      var desktop = isDesktopLike();
+      saveBtn.textContent = desktop
+        ? (isHi ? 'Lưu bản A3 nét cao vào máy' : 'Lưu poster vào máy')
+        : (isHi ? 'Lưu / Chia sẻ bản A3 nét cao' : 'Lưu / Chia sẻ poster');
       $('savePanel').hidden = false;
       placeDlStatus(true);
-      /* Kiểm tra ngay lúc chuẩn bị xem bảng chia sẻ có mở được trong ngữ cảnh này
-         không, để dòng hướng dẫn khớp với điều sẽ xảy ra khi bấm nút lưu. */
+      /* Kiểm tra ngay lúc chuẩn bị xem đường lưu nào sẽ chạy trong ngữ cảnh này,
+         để dòng hướng dẫn khớp với điều sẽ xảy ra khi bấm nút lưu. */
       var prepInfo = shareContextInfo(preparedPoster);
-      try{ console.info('[Poster] Ngữ cảnh chia sẻ:', shareReasonText(prepInfo, null), prepInfo); }catch(e){}
-      if(canSharePrepared(preparedPoster)){
+      try{ console.info('[Poster] Ngữ cảnh lưu:', shareReasonText(prepInfo, null), prepInfo); }catch(e){}
+      if(desktop && typeof window.showSaveFilePicker === 'function'){
+        setDlStatus('✅ Poster đã sẵn sàng (' + res.sizeInfo + '). Bấm nút “' + saveBtn.textContent + '” — hộp chọn thư mục lưu trên máy sẽ hiện ra.');
+      } else if(desktop){
+        setDlStatus('✅ Poster đã sẵn sàng (' + res.sizeInfo + '). Bấm nút “' + saveBtn.textContent + '” để tải file xuống máy. Trình duyệt này không hỗ trợ chọn thư mục khi lưu; muốn chọn thư mục mỗi lần, hãy mở trang bằng Chrome, Edge hoặc Cốc Cốc, hoặc bật “Hỏi nơi lưu trước khi tải” trong cài đặt trình duyệt.');
+      } else if(canSharePrepared(preparedPoster)){
         setDlStatus('✅ Poster đã sẵn sàng (' + res.sizeInfo + '). Bấm nút “' + saveBtn.textContent + '” để chọn nơi lưu.');
       } else if(isCoarsePointer()){
         setDlStatus('✅ Poster đã sẵn sàng (' + res.sizeInfo + '). Bấm nút “' + saveBtn.textContent + '” rồi nhấn giữ ảnh poster để chọn nơi lưu nhé.');
@@ -2144,17 +2199,20 @@
   $('btnDownloadHi').addEventListener('click', function(){ preparePoster('hi'); });
 
   /* Bước 2 — nút lưu duy nhất: file PNG đã chuẩn bị sẵn từ bước 1, nên trong sự kiện
-     click này navigator.share({files:[file]}) được gọi NGAY LẬP TỨC, đồng bộ trong cử
-     chỉ bấm: không await, không render, không fetch, không setTimeout trước lời gọi
-     (mất user activation là nguyên nhân bảng chọn nơi lưu không hiện). Kiểm tra
-     canShare cũng đồng bộ ngay trước đó. Áp dụng như nhau trên điện thoại và máy tính
-     (Safari, Chrome, Cốc Cốc).
-     Khi canShare=false (khung nhúng của link công khai không được cấp quyền
-     web-share — xem ghi chú giới hạn nền tảng ở canSharePrepared) thì KHÔNG gọi
-     share nữa (gọi cũng bị NotAllowedError và còn tiêu mất cử chỉ bấm), mà chuyển
-     ngay sang đường lưu dự phòng trong cùng cú bấm, kèm mã lý do cụ thể. Share bị
-     từ chối vì lý do khác (không phải người dùng tự đóng — AbortError) cũng chuyển
-     dự phòng kèm tên lỗi, không còn cảnh bấm mà không có gì xảy ra. */
+     click này đường lưu được gọi NGAY LẬP TỨC, đồng bộ trong cử chỉ bấm: không await,
+     không render, không fetch, không setTimeout trước lời gọi (mất user activation là
+     nguyên nhân bảng chọn nơi lưu không hiện).
+     MÁY TÍNH: mở hộp chọn thư mục lưu file (showSaveFilePicker) — không gọi
+     navigator.share nữa nên bảng Chia sẻ của Windows/macOS không hiện; trình duyệt
+     máy tính không có hộp chọn thư mục (Safari, Firefox) thì tải thẳng file xuống.
+     ĐIỆN THOẠI: giữ nguyên như cũ — navigator.share({files:[file]}) với kiểm tra
+     canShare đồng bộ ngay trước đó. Khi canShare=false (khung nhúng của link công
+     khai không được cấp quyền web-share — xem ghi chú giới hạn nền tảng ở
+     canSharePrepared) thì KHÔNG gọi share nữa (gọi cũng bị NotAllowedError và còn
+     tiêu mất cử chỉ bấm), mà chuyển ngay sang đường lưu dự phòng trong cùng cú bấm,
+     kèm mã lý do cụ thể. Share bị từ chối vì lý do khác (không phải người dùng tự
+     đóng — AbortError) cũng chuyển dự phòng kèm tên lỗi, không còn cảnh bấm mà
+     không có gì xảy ra. */
   $('btnSavePoster').addEventListener('click', function(){
     if(!preparedPoster){
       setDlStatus('Chưa có file nào sẵn sàng — bấm “Chuẩn bị poster (PNG)” trước nhé.');
@@ -2162,6 +2220,11 @@
     }
     var p = preparedPoster;
     var info = shareContextInfo(p);
+    if(isDesktopLike()){
+      if(typeof window.showSaveFilePicker === 'function') saveWithPicker(p, info);
+      else fallbackSave(p, null, null);
+      return;
+    }
     if(!canSharePrepared(p)){
       fallbackSave(p, info, null);
       return;
